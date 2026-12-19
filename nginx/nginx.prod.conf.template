@@ -1,0 +1,116 @@
+map $http_cf_connecting_ip $client_rate_key {
+    ""      $binary_remote_addr;
+    default $http_cf_connecting_ip;
+}
+
+limit_req_zone $client_rate_key zone=auth_limit:10m rate=20r/m;
+
+server {
+    listen 8080;
+    server_name _;
+    server_tokens off;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    client_max_body_size 12m;
+
+    # Re-resolve Docker service names dynamically so backend container recreates never cause stale-IP 502s
+    resolver 127.0.0.11 valid=10s ipv6=off;
+
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_types
+        text/plain
+        text/css
+        application/json
+        application/javascript
+        text/xml
+        application/xml
+        image/svg+xml;
+
+    location /api/auth/ {
+        limit_req zone=auth_limit burst=15 nodelay;
+        limit_req_status 429;
+
+        set $backend_upstream http://backend:8000;
+        proxy_pass $backend_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+        proxy_set_header X-Origin-Verify "${ORIGIN_VERIFY_SECRET}";
+        proxy_pass_request_headers on;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 60s;
+        add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0" always;
+        expires off;
+    }
+
+    location /api/ {
+        set $backend_upstream http://backend:8000;
+        proxy_pass $backend_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+        proxy_set_header X-Origin-Verify "${ORIGIN_VERIFY_SECRET}";
+        proxy_pass_request_headers on;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 90s;
+        add_header Cache-Control "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0" always;
+        expires off;
+    }
+
+    location = /health {
+        set $backend_upstream http://backend:8000;
+        proxy_pass $backend_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+        proxy_buffering off;
+        proxy_cache off;
+        add_header Cache-Control "no-store, no-cache, must-revalidate, max-age=0" always;
+        expires off;
+    }
+
+    location = /ready {
+        set $backend_upstream http://backend:8000;
+        proxy_pass $backend_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+        proxy_buffering off;
+        proxy_cache off;
+        add_header Cache-Control "no-store, no-cache, must-revalidate, max-age=0" always;
+        expires off;
+    }
+
+    location /assets/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=(self)" always;
+    }
+}

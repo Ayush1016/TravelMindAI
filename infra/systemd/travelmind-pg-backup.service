@@ -1,0 +1,9 @@
+[Unit]
+Description=TravelMind AI PostgreSQL Backup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/travelmind/scripts/backup_postgres.sh
+WorkingDirectory=/opt/travelmind

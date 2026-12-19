@@ -1,0 +1,85 @@
+name: Deploy Frontend (S3 + CloudFront)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/deploy-frontend.yml"
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    env:
+      AWS_REGION: ap-south-1
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install and build frontend
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: ""
+          VITE_GOOGLE_MAPS_API_KEY: ${{ vars.VITE_GOOGLE_MAPS_API_KEY }}
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npm run build
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_GITHUB_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Upload static bundle to private S3 bucket
+        run: |
+          aws s3 sync frontend/dist/ "s3://${{ vars.FRONTEND_S3_BUCKET }}/" --delete \
+            --exclude "index.html" \
+            --cache-control "public,max-age=31536000,immutable"
+          aws s3 cp frontend/dist/index.html "s3://${{ vars.FRONTEND_S3_BUCKET }}/index.html" \
+            --cache-control "no-cache,no-store,must-revalidate"
+
+      - name: Sync frontend bundle onto EC2 Nginx host (when not using CloudFront)
+        if: ${{ vars.EC2_INSTANCE_ID != '' && vars.CLOUDFRONT_DISTRIBUTION_ID == '' }}
+        env:
+          FRONTEND_BUCKET: ${{ vars.FRONTEND_S3_BUCKET }}
+          EC2_ID: ${{ vars.EC2_INSTANCE_ID }}
+        run: |
+          PARAMS_JSON=$(python3 -c '
+          import json, os, re
+          bucket = os.environ["FRONTEND_BUCKET"].strip()
+          if not re.fullmatch(r"[a-z0-9.-]{3,63}", bucket):
+              raise SystemExit("Invalid FRONTEND_S3_BUCKET")
+          cmds = [
+              "set -euo pipefail",
+              f"aws s3 sync s3://{bucket}/ /opt/travelmind/frontend_dist/ --delete --region ap-south-1",
+          ]
+          print(json.dumps({"commands": cmds}))
+          ')
+          CMD_ID=$(aws ssm send-command \
+            --instance-ids "${EC2_ID}" \
+            --document-name "AWS-RunShellScript" \
+            --comment "Sync TravelMind frontend bundle from S3" \
+            --parameters "${PARAMS_JSON}" \
+            --query "Command.CommandId" --output text)
+          aws ssm wait command-executed --command-id "$CMD_ID" --instance-id "${EC2_ID}"
+
+      - name: Invalidate CloudFront index.html (when using CloudFront)
+        if: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID != '' }}
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" \
+            --paths "/index.html"

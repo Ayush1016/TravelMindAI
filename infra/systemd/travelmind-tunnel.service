@@ -1,0 +1,16 @@
+[Unit]
+Description=Cloudflare Quick Tunnel for TravelMind AI (localhost:8080)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nobody
+Environment=HOME=/tmp
+ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8080
+ExecStartPost=+/opt/travelmind/scripts/sync_tunnel_origin.sh --post-start
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,21 @@
+# Git metadata & Secrets
+.git/
+.gitignore
+.env
+.env.*
+!.env.example
+
+# Dependencies & Build/Test Output
+node_modules/
+dist/
+playwright-report/
+test-results/
+
+# Temporary & IDE files
+.vscode/
+.idea/
+*.log
+*.tmp
+*.temp
+.DS_Store
+Thumbs.db

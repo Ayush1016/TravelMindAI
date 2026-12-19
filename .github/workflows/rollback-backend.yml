@@ -1,0 +1,70 @@
+name: Rollback Backend (ECR + EC2 via SSM)
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Previous ECR image tag (e.g. commit SHA) to restore"
+        required: true
+      alembic_downgrade_target:
+        description: "Optional Alembic revision to downgrade to before restarting (leave blank for code-only rollback)"
+        required: false
+        default: ""
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    env:
+      AWS_REGION: ap-south-1
+    steps:
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_GITHUB_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Roll back backend via SSM
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          DOWNGRADE_TARGET: ${{ inputs.alembic_downgrade_target }}
+          ECR_REPO: ${{ vars.ECR_REPOSITORY }}
+          EC2_ID: ${{ vars.EC2_INSTANCE_ID }}
+        run: |
+          PARAMS_JSON=$(python3 -c '
+          import json, os, re, subprocess
+          tag = os.environ["IMAGE_TAG"].strip()
+          target = os.environ.get("DOWNGRADE_TARGET", "").strip()
+          if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", tag):
+              raise SystemExit("Invalid image_tag format")
+          if target and not re.fullmatch(r"[A-Za-z0-9_]{1,64}", target):
+              raise SystemExit("Invalid alembic_downgrade_target format")
+          account_id = subprocess.check_output(["aws", "sts", "get-caller-identity", "--query", "Account", "--output", "text"], text=True).strip()
+          registry = f"{account_id}.dkr.ecr.{os.environ[\"AWS_REGION\"]}.amazonaws.com"
+          image_uri = f"{registry}/{os.environ[\"ECR_REPO\"]}:{tag}"
+          cmds = [
+              "set -euo pipefail",
+              "cd /opt/travelmind",
+          ]
+          if target:
+              cmds.append(f"docker compose -f docker-compose.prod.yml exec -T backend alembic downgrade {target}")
+          cmds.extend([
+              f"aws ecr get-login-password --region ap-south-1 | docker login --username AWS --password-stdin {registry}",
+              "sed -i \"/^ECR_BACKEND_IMAGE=/d\" .env",
+              f"printf \"ECR_BACKEND_IMAGE=%s\\n\" \"{image_uri}\" >> .env",
+              "docker compose -f docker-compose.prod.yml pull backend",
+              "docker compose -f docker-compose.prod.yml up -d backend",
+              "for i in $(seq 1 12); do docker compose -f docker-compose.prod.yml exec -T backend curl -fsS http://127.0.0.1:8000/ready && exit 0; sleep 5; done; exit 1",
+          ])
+          print(json.dumps({"commands": cmds}))
+          ')
+          CMD_ID=$(aws ssm send-command \
+            --instance-ids "${EC2_ID}" \
+            --document-name "AWS-RunShellScript" \
+            --comment "Rollback TravelMind backend" \
+            --parameters "${PARAMS_JSON}" \
+            --query "Command.CommandId" --output text)
+          aws ssm wait command-executed --command-id "$CMD_ID" --instance-id "${EC2_ID}"

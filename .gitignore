@@ -1,0 +1,51 @@
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.secret
+
+# Python & Backend Build/Test Caches
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Databases & Backups
+*.db
+*.db.*
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.dump
+*.bak
+backups/
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend_dist/
+frontend/playwright-report/
+frontend/test-results/
+*.tsbuildinfo
+
+# IDE & OS Temporary Files
+.vscode/
+.idea/
+*.log
+*.tmp
+*.temp
+.DS_Store
+Thumbs.db
