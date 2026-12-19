@@ -2,6 +2,14 @@
 
 TravelMind AI is a full-stack GenAI travel planning, real-places itinerary generation, interactive mapping, group expense management, and booking-assistance platform built with **React + TypeScript + Tailwind CSS**, **FastAPI + LangGraph + MCP**, and **PostgreSQL 16 + SQLAlchemy 2 + Alembic**.
 
+## Live Deployment
+
+- **Live Application (HTTPS):** [https://dive-easier-critics-burst.trycloudflare.com](https://dive-easier-critics-burst.trycloudflare.com)
+- **Health & Database Readiness:** [`/health`](https://dive-easier-critics-burst.trycloudflare.com/health) · [`/ready`](https://dive-easier-critics-burst.trycloudflare.com/ready)
+- **GitHub Repository:** [https://github.com/Ayush1016/TravelMindAI](https://github.com/Ayush1016/TravelMindAI)
+
+> *Note:* Hosted on AWS EC2 (`ap-south-1`, ARM64 `t4g.small`) with single-origin loopback Nginx + Cloudflare Quick Tunnel (`trycloudflare.com`). If the EC2 tunnel service restarts, the ephemeral `*.trycloudflare.com` hostname rotates automatically via [`scripts/sync_tunnel_origin.sh`](./scripts/sync_tunnel_origin.sh).
+
 ---
 
 ## Key Capabilities
